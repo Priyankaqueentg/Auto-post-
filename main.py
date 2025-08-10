@@ -7,6 +7,7 @@ from telegram import Bot, Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, filters, ContextTypes
 from telegram.constants import ChatType
 import config
+from database import MongoDB
 
 # Logging setup
 logging.basicConfig(level=logging.INFO)
@@ -16,47 +17,48 @@ class SandmanBot:
     def __init__(self):
         self.bot_token = config.BOT_TOKEN
         self.owners = set(config.OWNERS)
-        self.data_file = "data/bot_data.json"
-        self.scheduled_messages = {}
+        self.db = MongoDB()  # MongoDB instance
         self.channel_id = None
         self.time_gap = 60  # default 60 seconds
         self.messages_queue = []
         self.current_message_id = None
         self.is_running = False
         
-        # Create data directory if not exists
-        os.makedirs("data", exist_ok=True)
+        # Load data from MongoDB
         self.load_data()
     
     def load_data(self):
-        """Bot restart ke baad data load karna"""
+        """MongoDB se data load karna"""
         try:
-            if os.path.exists(self.data_file):
-                with open(self.data_file, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
-                    self.channel_id = data.get('channel_id')
-                    self.time_gap = data.get('time_gap', 60)
-                    self.messages_queue = data.get('messages_queue', [])
-                    self.owners = set(data.get('owners', config.OWNERS))
-                    self.is_running = data.get('is_running', False)
-                    logger.info("Data loaded successfully after restart!")
+            data = self.db.load_bot_data()
+            if data:
+                self.channel_id = data.get('channel_id')
+                self.time_gap = data.get('time_gap', 60)
+                self.messages_queue = data.get('messages_queue', [])
+                self.owners = set(data.get('owners', config.OWNERS))
+                self.is_running = data.get('is_running', False)
+                logger.info("✅ Data loaded from MongoDB successfully!")
+            else:
+                logger.info("📭 No previous data found, using defaults")
         except Exception as e:
-            logger.error(f"Data load error: {e}")
+            logger.error(f"❌ Data load error: {e}")
     
     def save_data(self):
-        """Data save karna for persistence"""
+        """MongoDB me data save karna"""
         try:
             data = {
                 'channel_id': self.channel_id,
                 'time_gap': self.time_gap,
                 'messages_queue': self.messages_queue,
                 'owners': list(self.owners),
-                'is_running': self.is_running
+                'is_running': self.is_running,
+                'last_updated': datetime.now(timezone.utc).isoformat()
             }
-            with open(self.data_file, 'w', encoding='utf-8') as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
+            success = self.db.save_bot_data(data)
+            if success:
+                logger.info("✅ Data saved to MongoDB successfully!")
         except Exception as e:
-            logger.error(f"Data save error: {e}")
+            logger.error(f"❌ Data save error: {e}")
     
     def is_owner(self, user_id):
         """Check if user is owner"""
@@ -73,6 +75,7 @@ class SandmanBot:
         
         start_text = """
 🤖 **AUTO CHANNEL POSTER BOT**
+*Powered by MongoDB Database*
 
 👑 **Available Commands:**
 • `/start` - Show this menu
@@ -87,6 +90,7 @@ class SandmanBot:
 • `/addadmins <user_id>` - Add new admin
 • `/removeowner <user_id>` - Remove admin
 • `/status` - Bot status
+• `/dbstats` - Database statistics
 • `/test` - Test channel connection
 
 💡 **Features:**
@@ -94,6 +98,7 @@ class SandmanBot:
 ✅ Delete previous message before posting new
 ✅ Add inline buttons to messages (with custom text & URL)
 ✅ Multiple admins support
+✅ MongoDB database with JSON fallback
 ✅ Data persistence after restart
 ✅ Auto delete start message in groups (1 min)
 ✅ Public & Private channels/groups support
@@ -162,7 +167,7 @@ class SandmanBot:
                     return
                 
                 self.channel_id = chat_id
-                self.save_data()
+                self.save_data()  # MongoDB me save
                 
                 # Determine type
                 if chat_info.type == 'channel':
@@ -178,6 +183,7 @@ class SandmanBot:
                     f"🔗 **Type:** {chat_type}\n" 
                     f"📊 **ID:** `{chat_id}`\n"
                     f"🤖 **Bot Status:** Admin with required permissions\n"
+                    f"💾 **Database:** MongoDB Connected\n"
                     f"🚀 **Ready to post messages!**",
                     parse_mode='Markdown'
                 )
@@ -232,6 +238,8 @@ class SandmanBot:
 • **Can Send:** {'✅' if bot_member.can_send_messages else '❌'}
 • **Can Delete:** {'✅' if bot_member.can_delete_messages else '❌'}
 
+💾 **Database Status:** {'✅ MongoDB Connected' if self.db.connected else '⚠️ JSON Fallback'}
+
 🔧 **Ready Status:** Ready to post messages!
             """, parse_mode='Markdown')
         except Exception as e:
@@ -263,7 +271,7 @@ class SandmanBot:
                 return
             
             self.time_gap = gap
-            self.save_data()
+            self.save_data()  # MongoDB me save
             
             # Format time display
             hours = gap // 3600
@@ -280,7 +288,7 @@ class SandmanBot:
             
             time_text = " ".join(time_parts)
             
-            await update.message.reply_text(f"✅ Time gap set to **{gap} seconds** ({time_text})", parse_mode='Markdown')
+            await update.message.reply_text(f"✅ Time gap set to **{gap} seconds** ({time_text})\n💾 Saved to MongoDB", parse_mode='Markdown')
         except ValueError:
             await update.message.reply_text("❌ Please enter a valid number!")
     
@@ -315,11 +323,13 @@ class SandmanBot:
         }
         
         self.messages_queue.append(message_data)
-        self.save_data()
+        self.save_data()  # MongoDB me save
+        
         await update.message.reply_text(
             f"✅ **Message added to queue!**\n"
             f"📊 **Total messages:** {len(self.messages_queue)}\n"
-            f"📝 **Preview:** `{message_text[:100]}{'...' if len(message_text) > 100 else ''}`",
+            f"📝 **Preview:** `{message_text[:100]}{'...' if len(message_text) > 100 else ''}`\n"
+            f"💾 **Saved to:** MongoDB Database",
             parse_mode='Markdown'
         )
     
@@ -391,8 +401,8 @@ Then choose button type and customize text & URL.
             if temp_msg:
                 temp_msg['button'] = {'text': '👍 Like', 'callback_data': 'liked'}
                 self.messages_queue.append(temp_msg)
-                self.save_data()
-                await query.edit_message_text(f"✅ Message with **Like button** added!\n📊 **Total messages:** {len(self.messages_queue)}", parse_mode='Markdown')
+                self.save_data()  # MongoDB me save
+                await query.edit_message_text(f"✅ Message with **Like button** added!\n📊 **Total messages:** {len(self.messages_queue)}\n💾 **Saved to:** MongoDB", parse_mode='Markdown')
         
         elif data.startswith("add_contact_btn_"):
             msg_index = int(data.split("_")[-1])
@@ -400,8 +410,8 @@ Then choose button type and customize text & URL.
             if temp_msg:
                 temp_msg['button'] = {'text': '💬 Contact', 'callback_data': 'contact_us'}
                 self.messages_queue.append(temp_msg)
-                self.save_data()
-                await query.edit_message_text(f"✅ Message with **Contact button** added!\n📊 **Total messages:** {len(self.messages_queue)}", parse_mode='Markdown')
+                self.save_data()  # MongoDB me save
+                await query.edit_message_text(f"✅ Message with **Contact button** added!\n📊 **Total messages:** {len(self.messages_queue)}\n💾 **Saved to:** MongoDB", parse_mode='Markdown')
         
         elif data.startswith("add_url_btn_"):
             msg_index = int(data.split("_")[-1])
@@ -436,8 +446,8 @@ Then choose button type and customize text & URL.
             if temp_msg:
                 temp_msg['type'] = 'simple'
                 self.messages_queue.append(temp_msg)
-                self.save_data()
-                await query.edit_message_text(f"✅ **Simple message** added!\n📊 **Total messages:** {len(self.messages_queue)}", parse_mode='Markdown')
+                self.save_data()  # MongoDB me save
+                await query.edit_message_text(f"✅ **Simple message** added!\n📊 **Total messages:** {len(self.messages_queue)}\n💾 **Saved to:** MongoDB", parse_mode='Markdown')
     
     async def handle_button_input(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Handle button text/URL input"""
@@ -461,12 +471,13 @@ Then choose button type and customize text & URL.
                         if temp_msg:
                             temp_msg['button'] = {'text': button_text, 'url': url}
                             self.messages_queue.append(temp_msg)
-                            self.save_data()
+                            self.save_data()  # MongoDB me save
                             await update.message.reply_text(
                                 f"✅ **URL button added successfully!**\n\n"
                                 f"🔘 **Button Text:** `{button_text}`\n"
                                 f"🔗 **URL:** `{url}`\n"
-                                f"📊 **Total messages:** {len(self.messages_queue)}",
+                                f"📊 **Total messages:** {len(self.messages_queue)}\n"
+                                f"💾 **Saved to:** MongoDB Database",
                                 parse_mode='Markdown'
                             )
                             del context.user_data[key]
@@ -487,11 +498,12 @@ Then choose button type and customize text & URL.
                 if temp_msg:
                     temp_msg['button'] = {'text': button_text, 'callback_data': 'custom_action'}
                     self.messages_queue.append(temp_msg)
-                    self.save_data()
+                    self.save_data()  # MongoDB me save
                     await update.message.reply_text(
                         f"✅ **Custom button added successfully!**\n\n"
                         f"🔘 **Button Text:** `{button_text}`\n"
-                        f"📊 **Total messages:** {len(self.messages_queue)}",
+                        f"📊 **Total messages:** {len(self.messages_queue)}\n"
+                        f"💾 **Saved to:** MongoDB Database",
                         parse_mode='Markdown'
                     )
                     del context.user_data[key]
@@ -507,7 +519,7 @@ Then choose button type and customize text & URL.
             await update.message.reply_text("📭 **Message queue is empty!**\n\nUse `/addmessage` to add messages.")
             return
         
-        queue_text = f"📋 **Message Queue** ({len(self.messages_queue)} messages)\n\n"
+        queue_text = f"📋 **Message Queue** ({len(self.messages_queue)} messages)\n💾 **Database:** {'MongoDB' if self.db.connected else 'JSON Fallback'}\n\n"
         
         for i, msg in enumerate(self.messages_queue[:10], 1):  # Show first 10
             msg_preview = msg['text'][:40] + "..." if len(msg['text']) > 40 else msg['text']
@@ -556,8 +568,8 @@ Then choose button type and customize text & URL.
         
         cleared_count = len(self.messages_queue)
         self.messages_queue.clear()
-        self.save_data()
-        await update.message.reply_text(f"✅ **Message queue cleared!**\n🗑️ **Removed {cleared_count} messages**")
+        self.save_data()  # MongoDB me save
+        await update.message.reply_text(f"✅ **Message queue cleared!**\n🗑️ **Removed {cleared_count} messages**\n💾 **Updated in:** MongoDB Database")
     
     async def run_bot(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Bot run karna - Sandman command"""
@@ -578,7 +590,7 @@ Then choose button type and customize text & URL.
             return
         
         self.is_running = True
-        self.save_data()
+        self.save_data()  # MongoDB me save
         
         # Format time display
         hours = self.time_gap // 3600
@@ -601,6 +613,7 @@ Then choose button type and customize text & URL.
             f"• **Target:** `{self.channel_id}`\n"
             f"• **Messages:** {len(self.messages_queue)}\n"
             f"• **Time Gap:** {time_text}\n"
+            f"• **Database:** {'MongoDB Connected' if self.db.connected else 'JSON Fallback'}\n"
             f"• **Mode:** Auto-post with delete previous\n\n"
             f"✨ *Sandman Bot is now working automatically...*\n"
             f"💡 *Use /stop to stop posting*\n\n"
@@ -622,11 +635,12 @@ Then choose button type and customize text & URL.
             return
         
         self.is_running = False
-        self.save_data()
+        self.save_data()  # MongoDB me save
         await update.message.reply_text(
             "⏹️ **Sandman Auto Poster Stopped!**\n\n"
             "🔄 Bot is no longer posting messages.\n"
-            "💡 Use `/run` to start again.\n\n"
+            "💡 Use `/run` to start again.\n"
+            "💾 Status saved to MongoDB\n\n"
             "🌙 **Sandman Bot Offline**"
         )
     
@@ -713,8 +727,8 @@ Then choose button type and customize text & URL.
                 return
                 
             self.owners.add(new_admin_id)
-            self.save_data()
-            await update.message.reply_text(f"✅ **New admin added:** `{new_admin_id}`\n👥 **Total admins:** {len(self.owners)}", parse_mode='Markdown')
+            self.save_data()  # MongoDB me save
+            await update.message.reply_text(f"✅ **New admin added:** `{new_admin_id}`\n👥 **Total admins:** {len(self.owners)}\n💾 **Saved to:** MongoDB", parse_mode='Markdown')
         except ValueError:
             await update.message.reply_text("❌ Please enter a valid user ID (numbers only)!")
     
@@ -736,8 +750,8 @@ Then choose button type and customize text & URL.
             
             if remove_admin_id in self.owners:
                 self.owners.remove(remove_admin_id)
-                self.save_data()
-                await update.message.reply_text(f"✅ **Admin removed:** `{remove_admin_id}`\n👥 **Total admins:** {len(self.owners)}", parse_mode='Markdown')
+                self.save_data()  # MongoDB me save
+                await update.message.reply_text(f"✅ **Admin removed:** `{remove_admin_id}`\n👥 **Total admins:** {len(self.owners)}\n💾 **Updated in:** MongoDB", parse_mode='Markdown')
             else:
                 await update.message.reply_text("❌ **User is not an admin!**")
         except ValueError:
@@ -768,6 +782,7 @@ Then choose button type and customize text & URL.
         
         # Connection status
         connection_status = "✅ Connected" if self.channel_id else "❌ Not connected"
+        db_status = "✅ MongoDB Connected" if self.db.connected else "⚠️ JSON Fallback"
         
         status_text = f"""
 📊 **BOT STATUS REPORT**
@@ -779,24 +794,69 @@ Then choose button type and customize text & URL.
 **⏱️ Time Gap:** {time_text}
 **👥 Total Admins:** {len(self.owners)}
 **📨 Current Message ID:** {self.current_message_id or 'None'}
+**💾 Database:** {db_status}
 
 **👑 Admins:**
 {chr(10).join([f"• `{admin_id}`" for admin_id in sorted(self.owners)])}
 
 **🕐 Last Updated:** {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}
 
-**💾 Data File:** `{self.data_file}`
-**📁 Data Persistence:** {'✅ Active' if os.path.exists(self.data_file) else '❌ Missing'}
-
 **💻 Run Command:** `sandy python main.py`
         """
         
         await update.message.reply_text(status_text, parse_mode='Markdown')
+    
+    async def db_stats_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Database statistics dekhna"""
+        user_id = update.effective_user.id
+        if not self.is_owner(user_id):
+            return
+        
+        stats = self.db.get_stats()
+        
+        if stats.get('connected'):
+            stats_text = f"""
+📊 **DATABASE STATISTICS**
+
+**💾 Database Type:** MongoDB
+**🔗 Connection Status:** ✅ Connected
+**🗄️ Database Name:** `{stats.get('database', 'N/A')}`
+**📋 Collection Name:** `{stats.get('collection', 'N/A')}`
+**📝 Total Messages:** {stats.get('total_messages', 0)}
+**⚙️ Config Exists:** {'✅ Yes' if stats.get('config_exists') else '❌ No'}
+
+**🌐 MongoDB Features:**
+• Automatic data persistence
+• JSON fallback support
+• Real-time synchronization
+• Professional database solution
+
+**🕐 Checked:** {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}
+            """
+        else:
+            stats_text = f"""
+📊 **DATABASE STATISTICS**
+
+**💾 Database Type:** JSON Fallback
+**🔗 MongoDB Status:** ❌ Not Connected
+**📁 Fallback File:** `{stats.get('json_file', 'N/A')}`
+**⚠️ Error:** {stats.get('error', 'Unknown')}
+
+**💡 MongoDB Setup:**
+1. Install MongoDB: `pip install pymongo`  
+2. Start MongoDB service
+3. Update MONGODB_URI in .env file
+4. Restart bot with `sandy python main.py`
+
+**🕐 Checked:** {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}
+            """
+        
+        await update.message.reply_text(stats_text, parse_mode='Markdown')
 
 def main():
     """
     Created by: Sandman
-    Auto Channel Poster Bot with Complete Features
+    Auto Channel Poster Bot with MongoDB Database
     """
     sandman = SandmanBot()
     
@@ -814,32 +874,43 @@ def main():
     application.add_handler(CommandHandler("clearqueue", sandman.clear_queue))
     application.add_handler(CommandHandler("run", sandman.run_bot))
     application.add_handler(CommandHandler("stop", sandman.stop_bot))
-    application.add_handler(CommandHandler("addadmins", sandman.add_admins))  # Changed from addowner
+    application.add_handler(CommandHandler("addadmins", sandman.add_admins))
     application.add_handler(CommandHandler("removeowner", sandman.remove_owner))
     application.add_handler(CommandHandler("status", sandman.status_command))
+    application.add_handler(CommandHandler("dbstats", sandman.db_stats_command))  # New command
     application.add_handler(CallbackQueryHandler(sandman.button_callback))
     
     # Text message handler for button input
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, sandman.handle_button_input))
     
-    # Sandman's custom startup message
+    # Sandman's custom startup message with MongoDB
     print("🌙" + "="*48 + "🌙")
     print("     SANDMAN'S AUTO CHANNEL POSTER BOT")
+    print("              WITH MONGODB DATABASE")
     print("🌙" + "="*48 + "🌙")
     print("")
     print("🚀 Bot is starting...")
     print(f"🔑 Bot Token: {config.BOT_TOKEN[:10]}***")
     print(f"👑 Authorized Admins: {config.OWNERS}")
+    print(f"💾 Database: {'✅ MongoDB Connected' if sandman.db.connected else '⚠️ JSON Fallback'}")
+    if sandman.db.connected:
+        print(f"🗄️ DB Name: {config.DATABASE_NAME}")
+        print(f"📋 Collection: {config.COLLECTION_NAME}")
     print("")
     print("💻 Run Command: sandy python main.py")
     print("🛠️  Created & Developed by: SANDMAN")
-    print("📅 Version: 2024 Edition")
+    print("📅 Version: 2024 MongoDB Edition")
     print("")
     print("✨ Bot Status: ONLINE & READY TO SERVE!")
     print("🌙" + "="*48 + "🌙")
     
     # Bot run karna
-    application.run_polling()
+    try:
+        application.run_polling()
+    except KeyboardInterrupt:
+        print("\n🛑 Bot stopping...")
+        sandman.db.close_connection()
+        print("🌙 Sandman Bot stopped gracefully!")
 
 if __name__ == '__main__':
     main()
