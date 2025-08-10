@@ -12,7 +12,7 @@
 - 💾 **Data Persistence**: Bot restart hone ke baad bhi data yaad rakhta hai
 - 🛡️ **Owner Only Access**: Sirf owners hi bot use kar sakte hain
 - ⏱️ **Auto Delete Start Message**: Group me start message 1 minute me auto delete
-- 🌙 ** Made By Sandman**
+- 🌙 **Made** **By** **Sandman**
 
 ## 📦 Installation
 
