@@ -5,16 +5,16 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # Bot Configuration
-BOT_TOKEN = os.getenv('BOT_TOKEN', 'YOUR_BOT_TOKEN_HERE')
+BOT_TOKEN = os.getenv('BOT_TOKEN', '7240317536:AAHttmotBWfOAFk18Q8L1q1bXJTsQ_vaPEM')
 
 # Owner IDs (Original owners - these cannot be removed)
 OWNERS = [
-    123456789,  # Replace with your Telegram user ID
+    5555597971,  # Replace with your Telegram user ID
     # Add more owner IDs here
 ]
 
 # MongoDB Configuration
-MONGODB_URI = os.getenv('MONGODB_URI', 'mongodb://localhost:27017/')
+MONGODB_URI = os.getenv('MONGODB_URI', 'mongodb+srv://chintubru57:BGry1i2E4yERQmZe@chintubru.i3kvekw.mongodb.net/?retryWrites=true&w=majority&appName=chintubru')
 DATABASE_NAME = os.getenv('DATABASE_NAME', 'sandman_bot_db')
 COLLECTION_NAME = os.getenv('COLLECTION_NAME', 'bot_data')
 

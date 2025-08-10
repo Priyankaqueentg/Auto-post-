@@ -65,7 +65,7 @@ class SandmanBot:
         return user_id in self.owners
     
     async def start_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Start command with clean interface"""
+        """Start command with inline buttons and shorter message"""
         user_id = update.effective_user.id
         chat_type = update.effective_chat.type
         
@@ -74,50 +74,232 @@ class SandmanBot:
             return
         
         start_text = """
-🤖 **AUTO CHANNEL POSTER BOT**
-*Powered by MongoDB Database*
+🤖 **SANDMAN'S AUTO CHANNEL POSTER**
+*MongoDB Database Powered*
 
-👑 **Available Commands:**
-• `/start` - Show this menu
-• `/connect <channel_id>` - Connect to channel/group
-• `/setgap <seconds>` - Set time gap between messages
-• `/addmessage <text>` - Add message to queue
-• `/addmessage_with_button <text>` - Add message with inline button
-• `/viewqueue` - View message queue
-• `/clearqueue` - Clear all messages
-• `/run` - Start posting messages
-• `/stop` - Stop posting
-• `/addadmins <user_id>` - Add new admin
-• `/removeowner <user_id>` - Remove admin
+🚀 **Quick Setup:**
+1. `/connect @channel` - Connect channel/group
+2. `/addmessage Hello!` - Add messages  
+3. `/run` - Start auto posting
+
+⚙️ **Key Commands:**
+• `/setgap 300` - Set time gap (5 min)
+• `/viewqueue` - View messages
 • `/status` - Bot status
-• `/dbstats` - Database statistics
-• `/test` - Test channel connection
+• `/dbstats` - Database info
 
-💡 **Features:**
-✅ Auto post messages to channel/group with delay
-✅ Delete previous message before posting new
-✅ Add inline buttons to messages (with custom text & URL)
-✅ Multiple admins support
-✅ MongoDB database with JSON fallback
-✅ Data persistence after restart
-✅ Auto delete start message in groups (1 min)
-✅ Public & Private channels/groups support
+✨ **Features:** Auto post, delete previous, inline buttons, MongoDB storage, admin management
 
-🔧 **Setup Guide:**
-1. Use `/connect @channel` for public channels/groups
-2. Use `/connect -100XXXXXXXXX` for private channels/groups
-3. Make bot admin in your channel/group
-4. Add messages using `/addmessage`
-5. Start posting with `/run`
-
-💻 **Run Command:** `sandy python main.py`
+💻 **Run:** `sandy python main.py`
         """
         
-        message = await update.message.reply_text(start_text, parse_mode='Markdown')
+        # Inline keyboard with 2 buttons
+        keyboard = [
+            [
+                InlineKeyboardButton("📋 View Commands", callback_data="show_commands"),
+                InlineKeyboardButton("📊 Bot Status", callback_data="show_status")
+            ]
+        ]
+        reply_markup = InlineKeyboardMarkup(keyboard)
+        
+        message = await update.message.reply_text(
+            start_text, 
+            reply_markup=reply_markup,
+            parse_mode='Markdown'
+        )
         
         # Group me auto delete (1 minute)
         if chat_type in [ChatType.GROUP, ChatType.SUPERGROUP]:
             asyncio.create_task(self.auto_delete_message(context.bot, update.effective_chat.id, message.message_id, 60))
+    
+    async def start_button_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Handle start message inline buttons with back navigation"""
+        query = update.callback_query
+        user_id = query.from_user.id
+        
+        if not self.is_owner(user_id):
+            await query.answer("❌ Access denied!")
+            return
+        
+        data = query.data
+        await query.answer()
+        
+        if data == "show_commands":
+            commands_text = """
+📋 **ALL COMMANDS**
+
+**Setup Commands:**
+• `/connect <id>` - Connect channel/group
+• `/test` - Test connection
+• `/setgap <sec>` - Time gap between posts
+
+**Message Commands:**  
+• `/addmessage <text>` - Add simple message
+• `/addmessage_with_button <text>` - Message with button
+• `/viewqueue` - View all messages
+• `/clearqueue` - Clear all messages
+
+**Control Commands:**
+• `/run` - Start auto posting  
+• `/stop` - Stop posting
+• `/status` - Bot status
+• `/dbstats` - Database statistics
+
+**Admin Commands:**
+• `/addadmins <user_id>` - Add admin
+• `/removeowner <user_id>` - Remove admin
+
+🌙 **Created by Sandman**
+            """
+            
+            # Enhanced keyboard with multiple options
+            back_keyboard = [
+                [
+                    InlineKeyboardButton("📊 Quick Status", callback_data="show_status"),
+                    InlineKeyboardButton("💾 DB Stats", callback_data="show_db_stats")
+                ],
+                [
+                    InlineKeyboardButton("🔙 Back to Menu", callback_data="back_to_menu")
+                ]
+            ]
+            back_reply_markup = InlineKeyboardMarkup(back_keyboard)
+            
+            await query.edit_message_text(
+                commands_text, 
+                reply_markup=back_reply_markup,
+                parse_mode='Markdown'
+            )
+        
+        elif data == "show_status":
+            # Get current status
+            status = "🟢 Running" if self.is_running else "🔴 Stopped"
+            connection_status = "✅ Connected" if self.channel_id else "❌ Not connected"
+            db_status = "✅ MongoDB" if self.db.connected else "⚠️ JSON Fallback"
+            
+            status_text = f"""
+📊 **QUICK STATUS**
+
+**🤖 Bot:** {status}
+**🔗 Channel:** {connection_status}
+**💾 Database:** {db_status}
+**💬 Messages:** {len(self.messages_queue)}
+**👥 Admins:** {len(self.owners)}
+
+**🎯 Target:** `{self.channel_id or 'Not set'}`
+**⏱️ Gap:** {self.time_gap}s
+
+🌙 **Sandman Bot Ready!**
+            """
+            
+            # Enhanced navigation
+            back_keyboard = [
+                [
+                    InlineKeyboardButton("📋 View Commands", callback_data="show_commands"),
+                    InlineKeyboardButton("💾 DB Stats", callback_data="show_db_stats")
+                ],
+                [
+                    InlineKeyboardButton("🔙 Back to Menu", callback_data="back_to_menu")
+                ]
+            ]
+            back_reply_markup = InlineKeyboardMarkup(back_keyboard)
+            
+            await query.edit_message_text(
+                status_text, 
+                reply_markup=back_reply_markup,
+                parse_mode='Markdown'
+            )
+        
+        elif data == "show_db_stats":
+            # Get database stats
+            stats = self.db.get_stats()
+            
+            if stats.get('connected'):
+                stats_text = f"""
+💾 **DATABASE STATISTICS**
+
+**🔗 Status:** ✅ MongoDB Connected
+**🗄️ Database:** `{stats.get('database', 'N/A')}`
+**📋 Collection:** `{stats.get('collection', 'N/A')}`
+**📝 Messages:** {stats.get('total_messages', 0)}
+**⚙️ Config:** {'✅ Exists' if stats.get('config_exists') else '❌ Missing'}
+
+**🌐 Features:**
+• Real-time sync
+• Auto backup
+• Professional storage
+
+🕐 **Updated:** {datetime.now(timezone.utc).strftime('%H:%M:%S UTC')}
+                """
+            else:
+                stats_text = f"""
+💾 **DATABASE STATISTICS**
+
+**🔗 Status:** ❌ MongoDB Offline
+**📁 Fallback:** JSON File
+**⚠️ Note:** Using local storage
+
+**💡 MongoDB Setup:**
+1. Check connection string
+2. Verify MongoDB service
+3. Restart bot
+
+🕐 **Checked:** {datetime.now(timezone.utc).strftime('%H:%M:%S UTC')}
+                """
+            
+            # Navigation buttons
+            back_keyboard = [
+                [
+                    InlineKeyboardButton("📋 Commands", callback_data="show_commands"),
+                    InlineKeyboardButton("📊 Status", callback_data="show_status")
+                ],
+                [
+                    InlineKeyboardButton("🔙 Back to Menu", callback_data="back_to_menu")
+                ]
+            ]
+            back_reply_markup = InlineKeyboardMarkup(back_keyboard)
+            
+            await query.edit_message_text(
+                stats_text, 
+                reply_markup=back_reply_markup,
+                parse_mode='Markdown'
+            )
+        
+        elif data == "back_to_menu":
+            # Original start message
+            start_text = """
+🤖 **SANDMAN'S AUTO CHANNEL POSTER**
+*MongoDB Database Powered*
+
+🚀 **Quick Setup:**
+1. `/connect @channel` - Connect channel/group
+2. `/addmessage Hello!` - Add messages  
+3. `/run` - Start auto posting
+
+⚙️ **Key Commands:**
+• `/setgap 300` - Set time gap (5 min)
+• `/viewqueue` - View messages
+• `/status` - Bot status
+• `/dbstats` - Database info
+
+✨ **Features:** Auto post, delete previous, inline buttons, MongoDB storage, admin management
+
+💻 **Run:** `sandy python main.py`
+            """
+            
+            # Original inline keyboard with 2 buttons
+            keyboard = [
+                [
+                    InlineKeyboardButton("📋 View Commands", callback_data="show_commands"),
+                    InlineKeyboardButton("📊 Bot Status", callback_data="show_status")
+                ]
+            ]
+            reply_markup = InlineKeyboardMarkup(keyboard)
+            
+            await query.edit_message_text(
+                start_text, 
+                reply_markup=reply_markup,
+                parse_mode='Markdown'
+            )
     
     async def auto_delete_message(self, bot, chat_id, message_id, delay_seconds):
         """Auto delete message after delay"""
@@ -877,10 +1059,13 @@ def main():
     application.add_handler(CommandHandler("addadmins", sandman.add_admins))
     application.add_handler(CommandHandler("removeowner", sandman.remove_owner))
     application.add_handler(CommandHandler("status", sandman.status_command))
-    application.add_handler(CommandHandler("dbstats", sandman.db_stats_command))  # New command
-    application.add_handler(CallbackQueryHandler(sandman.button_callback))
+    application.add_handler(CommandHandler("dbstats", sandman.db_stats_command))
     
-    # Text message handler for button input
+    # Callback handlers
+    application.add_handler(CallbackQueryHandler(sandman.button_callback, pattern=r"^(add_|skip_)"))
+    application.add_handler(CallbackQueryHandler(sandman.start_button_callback, pattern=r"^(show_|back_to_menu)"))
+    
+    # Text message handler
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, sandman.handle_button_input))
     
     # Sandman's custom startup message with MongoDB
