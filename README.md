@@ -1,19 +1,19 @@
-# 🌙 Sandman Telegram Bot
+# 🤖 Auto Channel Poster Bot
 
-**Sandman Bot** ek powerful Telegram bot hai jo automatically channel pe messages post karta hai with custom time intervals aur previous message delete karta hai.
+Complete Telegram bot for automatically posting messages to channels and groups with advanced features.
 
 ## ✨ Features
 
-- 🔄 **Auto Post Messages**: Channel pe messages automatically post karta hai
-- ⏰ **Custom Time Gap**: Configurable time delay between messages
-- 🗑️ **Auto Delete Previous**: Pichle message ko delete kar deta hai nayi post karne se pehle  
-- 🔘 **Inline Buttons**: Messages me custom inline buttons add kar sakte hain
-- 👥 **Multiple Owners**: Multiple owners add kar sakte hain
-- 💾 **Data Persistence**: Bot restart hone ke baad bhi data yaad rakhta hai
-- 🛡️ **Owner Only Access**: Sirf owners hi bot use kar sakte hain
-- ⏱️ **Auto Delete Start Message**: Group me start message 1 minute me auto delete
-- 🌙 **Made** **By** **Sandman**
+- 🔄 **Auto Post Messages**: Automatically post messages to channels/groups
+- ⏰ **Custom Time Intervals**: Set custom time gaps between messages
+- 🗑️ **Auto Delete Previous**: Delete previous message before posting new one
+- 🔘 **Inline Buttons**: Add custom inline buttons to messages
+- 👥 **Multiple Owners**: Support for multiple bot owners
+- 💾 **Data Persistence**: Remembers all data after restart
+- 🛡️ **Owner-Only Access**: Only authorized users can use the bot
+- ⏱️ **Auto Delete Start Message**: Auto delete start message in groups
+- 🔗 **Universal Support**: Works with public/private channels and groups
 
-## 📦 Installation
+## 🚀 Installation
 
-1. **Clone/Download** kar repository:
+### 1. Clone Repository
