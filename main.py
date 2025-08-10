@@ -63,20 +63,20 @@ class SandmanBot:
         return user_id in self.owners
     
     async def start_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Start command with Sandman branding"""
+        """Start command with clean interface"""
         user_id = update.effective_user.id
         chat_type = update.effective_chat.type
         
         if not self.is_owner(user_id):
-            await update.message.reply_text("❌ Access denied! Only owners can use Sandman Bot.")
+            await update.message.reply_text("❌ Access denied! Only authorized users can use this bot.")
             return
         
         start_text = """
-🌙 **SANDMAN BOT** - Channel Auto Poster
+🤖 **AUTO CHANNEL POSTER BOT**
 
-👑 **Owner Commands:**
+👑 **Available Commands:**
 • `/start` - Show this menu
-• `/connect <channel_id>` - Connect to channel
+• `/connect <channel_id>` - Connect to channel/group
 • `/setgap <seconds>` - Set time gap between messages
 • `/addmessage <text>` - Add message to queue
 • `/addmessage_with_button <text>` - Add message with inline button
@@ -84,19 +84,28 @@ class SandmanBot:
 • `/clearqueue` - Clear all messages
 • `/run` - Start posting messages
 • `/stop` - Stop posting
-• `/addowner <user_id>` - Add new owner
-• `/removeowner <user_id>` - Remove owner
+• `/addadmins <user_id>` - Add new admin
+• `/removeowner <user_id>` - Remove admin
 • `/status` - Bot status
+• `/test` - Test channel connection
 
 💡 **Features:**
-✅ Auto post messages to channel with delay
+✅ Auto post messages to channel/group with delay
 ✅ Delete previous message before posting new
-✅ Add inline buttons to messages
-✅ Multiple owners support
+✅ Add inline buttons to messages (with custom text & URL)
+✅ Multiple admins support
 ✅ Data persistence after restart
 ✅ Auto delete start message in groups (1 min)
+✅ Public & Private channels/groups support
 
-Created by Sandman 🌙
+🔧 **Setup Guide:**
+1. Use `/connect @channel` for public channels/groups
+2. Use `/connect -100XXXXXXXXX` for private channels/groups
+3. Make bot admin in your channel/group
+4. Add messages using `/addmessage`
+5. Start posting with `/run`
+
+💻 **Run Command:** `sandy python main.py`
         """
         
         message = await update.message.reply_text(start_text, parse_mode='Markdown')
@@ -114,25 +123,119 @@ Created by Sandman 🌙
             logger.error(f"Auto delete error: {e}")
     
     async def connect_channel(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Channel connect karna"""
+        """Channel/Group connect karna"""
         user_id = update.effective_user.id
         if not self.is_owner(user_id):
             return
         
         if not context.args:
-            await update.message.reply_text("❌ Usage: `/connect <channel_id>`")
+            await update.message.reply_text("""
+❌ **Usage:**
+**Public Channel/Group:** `/connect @channelname`
+**Private Channel/Group:** `/connect -100123456789`
+
+💡 **Steps:**
+1. Add bot to your channel/group
+2. Make bot **admin** with send/delete permissions
+3. Use appropriate format for connection
+
+🔍 **How to get Private Group ID:**
+• Add bot to private group
+• Send any message in group
+• Use format: -100XXXXXXXXX
+
+💻 **Run Command:** `sandy python main.py`
+            """, parse_mode='Markdown')
             return
         
         try:
-            channel_id = context.args[0]
-            if not channel_id.startswith('@') and not channel_id.startswith('-'):
-                channel_id = f"@{channel_id}"
+            chat_id = context.args[0]
             
-            self.channel_id = channel_id
-            self.save_data()
-            await update.message.reply_text(f"✅ Connected to channel: `{channel_id}`", parse_mode='Markdown')
+            # Test connection
+            try:
+                chat_info = await context.bot.get_chat(chat_id)
+                bot_member = await context.bot.get_chat_member(chat_id, context.bot.id)
+                
+                # Check admin status
+                if bot_member.status not in ['administrator', 'creator']:
+                    await update.message.reply_text("⚠️ Bot is not admin! Please make bot admin first with send/delete permissions.")
+                    return
+                
+                self.channel_id = chat_id
+                self.save_data()
+                
+                # Determine type
+                if chat_info.type == 'channel':
+                    chat_type = "Private Channel" if chat_id.startswith('-100') else "Public Channel"
+                elif chat_info.type in ['group', 'supergroup']:
+                    chat_type = "Private Group" if chat_id.startswith('-100') else "Public Group"
+                else:
+                    chat_type = "Unknown"
+                
+                await update.message.reply_text(
+                    f"✅ **Connected successfully!**\n"
+                    f"📋 **Name:** {chat_info.title}\n"
+                    f"🔗 **Type:** {chat_type}\n" 
+                    f"📊 **ID:** `{chat_id}`\n"
+                    f"🤖 **Bot Status:** Admin with required permissions\n"
+                    f"🚀 **Ready to post messages!**",
+                    parse_mode='Markdown'
+                )
+                
+            except Exception as e:
+                error_msg = str(e).lower()
+                if "chat not found" in error_msg:
+                    await update.message.reply_text(
+                        "❌ **Connection Failed!**\n\n"
+                        "**Common Issues:**\n"
+                        "• Bot not added to channel/group\n"
+                        "• Bot not made admin\n"
+                        "• Wrong ID format\n"
+                        "• Private group requires -100 prefix\n\n"
+                        "**Solutions:**\n"
+                        "1. Add bot to your channel/group\n"
+                        "2. Make bot admin with send & delete permissions\n"
+                        "3. Use correct format: `@name` or `-100XXXXX`",
+                        parse_mode='Markdown'
+                    )
+                else:
+                    await update.message.reply_text(f"❌ Connection error: {str(e)}")
+                    
         except Exception as e:
-            await update.message.reply_text(f"❌ Error connecting: {str(e)}")
+            await update.message.reply_text(f"❌ Error: {str(e)}")
+    
+    async def test_connection(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Channel/Group connection test karna"""
+        user_id = update.effective_user.id
+        if not self.is_owner(user_id):
+            return
+            
+        if not self.channel_id:
+            await update.message.reply_text("❌ No channel/group connected! Use `/connect` first.")
+            return
+        
+        try:
+            chat_info = await context.bot.get_chat(self.channel_id)
+            bot_member = await context.bot.get_chat_member(self.channel_id, context.bot.id)
+            
+            await update.message.reply_text(f"""
+✅ **Connection Test Successful!**
+
+📋 **Channel/Group Info:**
+• **Title:** {chat_info.title}
+• **Type:** {chat_info.type.title()}
+• **ID:** `{self.channel_id}`
+• **Members:** {chat_info.member_count if hasattr(chat_info, 'member_count') else 'N/A'}
+
+🤖 **Bot Status:**
+• **Role:** {bot_member.status.title()}
+• **Can Send:** {'✅' if bot_member.can_send_messages else '❌'}
+• **Can Delete:** {'✅' if bot_member.can_delete_messages else '❌'}
+
+🔧 **Ready Status:** Ready to post messages!
+            """, parse_mode='Markdown')
+        except Exception as e:
+            await update.message.reply_text(f"❌ Connection test failed: {str(e)}")
     
     async def set_time_gap(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Time gap set karna"""
@@ -141,7 +244,16 @@ Created by Sandman 🌙
             return
         
         if not context.args:
-            await update.message.reply_text("❌ Usage: `/setgap <seconds>`")
+            await update.message.reply_text("""
+❌ **Usage:** `/setgap <seconds>`
+
+**Examples:**
+• `/setgap 60` - 1 minute gap
+• `/setgap 300` - 5 minutes gap
+• `/setgap 3600` - 1 hour gap
+
+**Minimum:** 10 seconds
+            """, parse_mode='Markdown')
             return
         
         try:
@@ -152,7 +264,23 @@ Created by Sandman 🌙
             
             self.time_gap = gap
             self.save_data()
-            await update.message.reply_text(f"✅ Time gap set to {gap} seconds")
+            
+            # Format time display
+            hours = gap // 3600
+            minutes = (gap % 3600) // 60
+            seconds = gap % 60
+            
+            time_parts = []
+            if hours > 0:
+                time_parts.append(f"{hours}h")
+            if minutes > 0:
+                time_parts.append(f"{minutes}m")
+            if seconds > 0:
+                time_parts.append(f"{seconds}s")
+            
+            time_text = " ".join(time_parts)
+            
+            await update.message.reply_text(f"✅ Time gap set to **{gap} seconds** ({time_text})", parse_mode='Markdown')
         except ValueError:
             await update.message.reply_text("❌ Please enter a valid number!")
     
@@ -163,10 +291,22 @@ Created by Sandman 🌙
             return
         
         if not context.args:
-            await update.message.reply_text("❌ Usage: `/addmessage <your message>`")
+            await update.message.reply_text("""
+❌ **Usage:** `/addmessage <your message>`
+
+**Example:**
+`/addmessage Hello World! This is my message.`
+
+**Note:** Message can contain emojis and formatting.
+            """, parse_mode='Markdown')
             return
         
         message_text = " ".join(context.args)
+        
+        if len(message_text) > 4000:
+            await update.message.reply_text("❌ Message too long! Maximum 4000 characters allowed.")
+            return
+        
         message_data = {
             'text': message_text,
             'type': 'simple',
@@ -176,7 +316,12 @@ Created by Sandman 🌙
         
         self.messages_queue.append(message_data)
         self.save_data()
-        await update.message.reply_text(f"✅ Message added to queue!\nTotal messages: {len(self.messages_queue)}")
+        await update.message.reply_text(
+            f"✅ **Message added to queue!**\n"
+            f"📊 **Total messages:** {len(self.messages_queue)}\n"
+            f"📝 **Preview:** `{message_text[:100]}{'...' if len(message_text) > 100 else ''}`",
+            parse_mode='Markdown'
+        )
     
     async def add_message_with_button(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Message with inline button add karna"""
@@ -185,17 +330,28 @@ Created by Sandman 🌙
             return
         
         if not context.args:
-            await update.message.reply_text("❌ Usage: `/addmessage_with_button <your message>`")
+            await update.message.reply_text("""
+❌ **Usage:** `/addmessage_with_button <your message>`
+
+**Example:**
+`/addmessage_with_button Check out our new product!`
+
+Then choose button type and customize text & URL.
+            """, parse_mode='Markdown')
             return
         
         message_text = " ".join(context.args)
         
-        # Button options
+        if len(message_text) > 4000:
+            await update.message.reply_text("❌ Message too long! Maximum 4000 characters allowed.")
+            return
+        
+        # Button options with edit capabilities
         keyboard = [
-            [InlineKeyboardButton("📝 Add Custom Button", callback_data=f"add_custom_btn_{len(self.messages_queue)}")],
-            [InlineKeyboardButton("👍 Add Like Button", callback_data=f"add_like_btn_{len(self.messages_queue)}")],
-            [InlineKeyboardButton("💬 Add Contact Button", callback_data=f"add_contact_btn_{len(self.messages_queue)}")],
-            [InlineKeyboardButton("🔗 Add URL Button", callback_data=f"add_url_btn_{len(self.messages_queue)}")],
+            [InlineKeyboardButton("📝 Custom Button", callback_data=f"add_custom_btn_{len(self.messages_queue)}")],
+            [InlineKeyboardButton("👍 Like Button", callback_data=f"add_like_btn_{len(self.messages_queue)}")],
+            [InlineKeyboardButton("💬 Contact Button", callback_data=f"add_contact_btn_{len(self.messages_queue)}")],
+            [InlineKeyboardButton("🔗 URL Button (Editable)", callback_data=f"add_url_btn_{len(self.messages_queue)}")],
             [InlineKeyboardButton("❌ Skip Button", callback_data=f"skip_btn_{len(self.messages_queue)}")]
         ]
         reply_markup = InlineKeyboardMarkup(keyboard)
@@ -212,7 +368,7 @@ Created by Sandman 🌙
         context.user_data[f'temp_message_{len(self.messages_queue)}'] = message_data
         
         await update.message.reply_text(
-            f"📝 Message: `{message_text}`\n\nChoose button type:", 
+            f"📝 **Message:** `{message_text}`\n\n🔘 **Choose button type:**\n💡 *URL button allows custom text & URL editing*", 
             reply_markup=reply_markup,
             parse_mode='Markdown'
         )
@@ -236,7 +392,7 @@ Created by Sandman 🌙
                 temp_msg['button'] = {'text': '👍 Like', 'callback_data': 'liked'}
                 self.messages_queue.append(temp_msg)
                 self.save_data()
-                await query.edit_message_text(f"✅ Message with Like button added!\nTotal messages: {len(self.messages_queue)}")
+                await query.edit_message_text(f"✅ Message with **Like button** added!\n📊 **Total messages:** {len(self.messages_queue)}", parse_mode='Markdown')
         
         elif data.startswith("add_contact_btn_"):
             msg_index = int(data.split("_")[-1])
@@ -245,7 +401,34 @@ Created by Sandman 🌙
                 temp_msg['button'] = {'text': '💬 Contact', 'callback_data': 'contact_us'}
                 self.messages_queue.append(temp_msg)
                 self.save_data()
-                await query.edit_message_text(f"✅ Message with Contact button added!\nTotal messages: {len(self.messages_queue)}")
+                await query.edit_message_text(f"✅ Message with **Contact button** added!\n📊 **Total messages:** {len(self.messages_queue)}", parse_mode='Markdown')
+        
+        elif data.startswith("add_url_btn_"):
+            msg_index = int(data.split("_")[-1])
+            context.user_data[f'editing_url_btn_{msg_index}'] = True
+            await query.edit_message_text(
+                f"🔗 **URL Button Setup**\n\n"
+                f"Please send button text and URL in this format:\n"
+                f"`Button Text | https://example.com`\n\n"
+                f"**Example:**\n"
+                f"`Visit Website | https://google.com`\n"
+                f"`Join Channel | https://t.me/yourchannel`\n\n"
+                f"💡 *Send your button text and URL now:*",
+                parse_mode='Markdown'
+            )
+        
+        elif data.startswith("add_custom_btn_"):
+            msg_index = int(data.split("_")[-1])
+            context.user_data[f'editing_custom_btn_{msg_index}'] = True
+            await query.edit_message_text(
+                f"📝 **Custom Button Setup**\n\n"
+                f"Please send your custom button text:\n\n"
+                f"**Example:**\n"
+                f"`Subscribe Now`\n"
+                f"`Get More Info`\n\n"
+                f"💡 *Send your button text now:*",
+                parse_mode='Markdown'
+            )
         
         elif data.startswith("skip_btn_"):
             msg_index = int(data.split("_")[-1])
@@ -254,7 +437,65 @@ Created by Sandman 🌙
                 temp_msg['type'] = 'simple'
                 self.messages_queue.append(temp_msg)
                 self.save_data()
-                await query.edit_message_text(f"✅ Simple message added!\nTotal messages: {len(self.messages_queue)}")
+                await query.edit_message_text(f"✅ **Simple message** added!\n📊 **Total messages:** {len(self.messages_queue)}", parse_mode='Markdown')
+    
+    async def handle_button_input(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Handle button text/URL input"""
+        user_id = update.effective_user.id
+        if not self.is_owner(user_id):
+            return
+        
+        message_text = update.message.text
+        
+        # Check for URL button editing
+        for key in context.user_data:
+            if key.startswith('editing_url_btn_'):
+                msg_index = int(key.split('_')[-1])
+                if '|' in message_text:
+                    button_text, url = message_text.split('|', 1)
+                    button_text = button_text.strip()
+                    url = url.strip()
+                    
+                    if url.startswith(('http://', 'https://', 't.me/')):
+                        temp_msg = context.user_data.get(f'temp_message_{msg_index}')
+                        if temp_msg:
+                            temp_msg['button'] = {'text': button_text, 'url': url}
+                            self.messages_queue.append(temp_msg)
+                            self.save_data()
+                            await update.message.reply_text(
+                                f"✅ **URL button added successfully!**\n\n"
+                                f"🔘 **Button Text:** `{button_text}`\n"
+                                f"🔗 **URL:** `{url}`\n"
+                                f"📊 **Total messages:** {len(self.messages_queue)}",
+                                parse_mode='Markdown'
+                            )
+                            del context.user_data[key]
+                            return
+                    else:
+                        await update.message.reply_text("❌ Invalid URL! Please use format: `Button Text | https://example.com`")
+                        return
+                else:
+                    await update.message.reply_text("❌ Invalid format! Please use: `Button Text | https://example.com`")
+                    return
+            
+            # Check for custom button editing
+            elif key.startswith('editing_custom_btn_'):
+                msg_index = int(key.split('_')[-1])
+                button_text = message_text.strip()
+                
+                temp_msg = context.user_data.get(f'temp_message_{msg_index}')
+                if temp_msg:
+                    temp_msg['button'] = {'text': button_text, 'callback_data': 'custom_action'}
+                    self.messages_queue.append(temp_msg)
+                    self.save_data()
+                    await update.message.reply_text(
+                        f"✅ **Custom button added successfully!**\n\n"
+                        f"🔘 **Button Text:** `{button_text}`\n"
+                        f"📊 **Total messages:** {len(self.messages_queue)}",
+                        parse_mode='Markdown'
+                    )
+                    del context.user_data[key]
+                    return
     
     async def view_queue(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Message queue dekhna"""
@@ -263,18 +504,43 @@ Created by Sandman 🌙
             return
         
         if not self.messages_queue:
-            await update.message.reply_text("📭 Message queue is empty!")
+            await update.message.reply_text("📭 **Message queue is empty!**\n\nUse `/addmessage` to add messages.")
             return
         
         queue_text = f"📋 **Message Queue** ({len(self.messages_queue)} messages)\n\n"
         
         for i, msg in enumerate(self.messages_queue[:10], 1):  # Show first 10
-            msg_preview = msg['text'][:50] + "..." if len(msg['text']) > 50 else msg['text']
-            button_info = " 🔘" if msg.get('button') else ""
-            queue_text += f"{i}. {msg_preview}{button_info}\n"
+            msg_preview = msg['text'][:40] + "..." if len(msg['text']) > 40 else msg['text']
+            button_info = ""
+            if msg.get('button'):
+                btn = msg['button']
+                if 'url' in btn:
+                    button_info = f" 🔗[{btn['text']}]"
+                else:
+                    button_info = f" 🔘[{btn['text']}]"
+            
+            added_by = msg.get('added_by', 'Unknown')
+            queue_text += f"{i}. {msg_preview}{button_info}\n   👤 *Added by: {added_by}*\n\n"
         
         if len(self.messages_queue) > 10:
-            queue_text += f"\n... and {len(self.messages_queue) - 10} more messages"
+            queue_text += f"... and **{len(self.messages_queue) - 10}** more messages\n\n"
+        
+        # Format time display
+        hours = self.time_gap // 3600
+        minutes = (self.time_gap % 3600) // 60
+        seconds = self.time_gap % 60
+        
+        time_parts = []
+        if hours > 0:
+            time_parts.append(f"{hours}h")
+        if minutes > 0:
+            time_parts.append(f"{minutes}m")
+        if seconds > 0:
+            time_parts.append(f"{seconds}s")
+        
+        time_text = " ".join(time_parts)
+        queue_text += f"⏱️ **Time Gap:** {time_text}\n"
+        queue_text += f"🔗 **Connected to:** `{self.channel_id or 'Not connected'}`"
         
         await update.message.reply_text(queue_text, parse_mode='Markdown')
     
@@ -284,48 +550,88 @@ Created by Sandman 🌙
         if not self.is_owner(user_id):
             return
         
+        if not self.messages_queue:
+            await update.message.reply_text("📭 **Queue is already empty!**")
+            return
+        
+        cleared_count = len(self.messages_queue)
         self.messages_queue.clear()
         self.save_data()
-        await update.message.reply_text("✅ Message queue cleared!")
+        await update.message.reply_text(f"✅ **Message queue cleared!**\n🗑️ **Removed {cleared_count} messages**")
     
     async def run_bot(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Bot run karna - Sandman mode"""
+        """Bot run karna - Sandman command"""
         user_id = update.effective_user.id
         if not self.is_owner(user_id):
             return
         
         if not self.channel_id:
-            await update.message.reply_text("❌ Please connect to a channel first using `/connect`")
+            await update.message.reply_text("❌ **No channel/group connected!**\n\nUse `/connect` to connect first.")
             return
         
         if not self.messages_queue:
-            await update.message.reply_text("❌ No messages in queue! Add messages first.")
+            await update.message.reply_text("❌ **No messages in queue!**\n\nAdd messages first using `/addmessage`")
             return
         
         if self.is_running:
-            await update.message.reply_text("⚠️ Sandman Bot is already running!")
+            await update.message.reply_text("⚠️ **Bot is already running!**\n\nUse `/stop` to stop first.")
             return
         
         self.is_running = True
         self.save_data()
         
-        await update.message.reply_text(f"🌙 **Sandman Bot Started!**\n\n📊 **Details:**\n• Channel: `{self.channel_id}`\n• Messages: {len(self.messages_queue)}\n• Time Gap: {self.time_gap}s\n• Mode: Auto-post with delete previous\n\n✨ *The Sandman is now working...*", parse_mode='Markdown')
+        # Format time display
+        hours = self.time_gap // 3600
+        minutes = (self.time_gap % 3600) // 60
+        seconds = self.time_gap % 60
+        
+        time_parts = []
+        if hours > 0:
+            time_parts.append(f"{hours}h")
+        if minutes > 0:
+            time_parts.append(f"{minutes}m")
+        if seconds > 0:
+            time_parts.append(f"{seconds}s")
+        
+        time_text = " ".join(time_parts)
+        
+        await update.message.reply_text(
+            f"🚀 **Sandman Auto Poster Started!**\n\n"
+            f"📊 **Details:**\n"
+            f"• **Target:** `{self.channel_id}`\n"
+            f"• **Messages:** {len(self.messages_queue)}\n"
+            f"• **Time Gap:** {time_text}\n"
+            f"• **Mode:** Auto-post with delete previous\n\n"
+            f"✨ *Sandman Bot is now working automatically...*\n"
+            f"💡 *Use /stop to stop posting*\n\n"
+            f"🌙 **Powered by Sandman**",
+            parse_mode='Markdown'
+        )
         
         # Start posting in background
         asyncio.create_task(self.post_messages_loop(context.bot))
     
     async def stop_bot(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Bot stop karna"""
+        """Bot stop karna - Sandman command"""
         user_id = update.effective_user.id
         if not self.is_owner(user_id):
             return
         
+        if not self.is_running:
+            await update.message.reply_text("⚠️ **Bot is not running!**")
+            return
+        
         self.is_running = False
         self.save_data()
-        await update.message.reply_text("⏹️ Sandman Bot stopped!")
+        await update.message.reply_text(
+            "⏹️ **Sandman Auto Poster Stopped!**\n\n"
+            "🔄 Bot is no longer posting messages.\n"
+            "💡 Use `/run` to start again.\n\n"
+            "🌙 **Sandman Bot Offline**"
+        )
     
     async def post_messages_loop(self, bot):
-        """Messages post karne ka main loop"""
+        """Messages post karne ka main loop - Sandman Edition"""
         message_index = 0
         
         while self.is_running and self.messages_queue:
@@ -334,36 +640,42 @@ Created by Sandman 🌙
                 if self.current_message_id:
                     try:
                         await bot.delete_message(chat_id=self.channel_id, message_id=self.current_message_id)
-                        logger.info(f"Deleted previous message: {self.current_message_id}")
+                        logger.info(f"Sandman Bot: Deleted previous message: {self.current_message_id}")
                     except Exception as e:
-                        logger.error(f"Error deleting message: {e}")
+                        logger.error(f"Sandman Bot: Error deleting message: {e}")
                 
                 # Current message get karna
                 current_msg = self.messages_queue[message_index % len(self.messages_queue)]
                 
-                # Message send karna
+                # Message send karna with Sandman signature
                 if current_msg['type'] == 'with_button' and current_msg.get('button'):
-                    keyboard = [[InlineKeyboardButton(
-                        current_msg['button']['text'], 
-                        callback_data=current_msg['button']['callback_data']
-                    )]]
+                    if 'url' in current_msg['button']:
+                        keyboard = [[InlineKeyboardButton(
+                            current_msg['button']['text'], 
+                            url=current_msg['button']['url']
+                        )]]
+                    else:
+                        keyboard = [[InlineKeyboardButton(
+                            current_msg['button']['text'], 
+                            callback_data=current_msg['button']['callback_data']
+                        )]]
                     reply_markup = InlineKeyboardMarkup(keyboard)
                     
                     sent_message = await bot.send_message(
                         chat_id=self.channel_id,
-                        text=f"{current_msg['text']}\n\n🌙 *Posted by Sandman Bot*",
+                        text=f"{current_msg['text']}\n\n🌙 *Posted by Sandman*",
                         reply_markup=reply_markup,
                         parse_mode='Markdown'
                     )
                 else:
                     sent_message = await bot.send_message(
                         chat_id=self.channel_id,
-                        text=f"{current_msg['text']}\n\n🌙 *Posted by Sandman Bot*",
+                        text=f"{current_msg['text']}\n\n🌙 *Posted by Sandman*",
                         parse_mode='Markdown'
                     )
                 
                 self.current_message_id = sent_message.message_id
-                logger.info(f"Posted message {message_index + 1}: {current_msg['text'][:30]}...")
+                logger.info(f"Sandman Bot: Posted message {message_index + 1}: {current_msg['text'][:30]}...")
                 
                 message_index += 1
                 
@@ -371,49 +683,63 @@ Created by Sandman 🌙
                 await asyncio.sleep(self.time_gap)
                 
             except Exception as e:
-                logger.error(f"Error in posting loop: {e}")
+                logger.error(f"Sandman Bot: Error in posting loop: {e}")
                 await asyncio.sleep(10)  # Error ke case me 10 sec wait
     
-    async def add_owner(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Naya owner add karna"""
+    async def add_admins(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Naya admin add karna"""
         user_id = update.effective_user.id
         if not self.is_owner(user_id):
             return
         
         if not context.args:
-            await update.message.reply_text("❌ Usage: `/addowner <user_id>`")
+            await update.message.reply_text("""
+❌ **Usage:** `/addadmins <user_id>`
+
+**Example:** `/addadmins 123456789`
+
+💡 **How to get User ID:**
+• Forward any message from user to @userinfobot
+• User ID will be shown
+
+💻 **Run Command:** `sandy python main.py`
+            """, parse_mode='Markdown')
             return
         
         try:
-            new_owner_id = int(context.args[0])
-            self.owners.add(new_owner_id)
+            new_admin_id = int(context.args[0])
+            if new_admin_id in self.owners:
+                await update.message.reply_text("⚠️ **User is already an admin!**")
+                return
+                
+            self.owners.add(new_admin_id)
             self.save_data()
-            await update.message.reply_text(f"✅ New owner added: `{new_owner_id}`\nTotal owners: {len(self.owners)}", parse_mode='Markdown')
+            await update.message.reply_text(f"✅ **New admin added:** `{new_admin_id}`\n👥 **Total admins:** {len(self.owners)}", parse_mode='Markdown')
         except ValueError:
-            await update.message.reply_text("❌ Please enter a valid user ID!")
+            await update.message.reply_text("❌ Please enter a valid user ID (numbers only)!")
     
     async def remove_owner(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Owner remove karna"""
+        """Admin remove karna"""
         user_id = update.effective_user.id
         if not self.is_owner(user_id):
             return
         
         if not context.args:
-            await update.message.reply_text("❌ Usage: `/removeowner <user_id>`")
+            await update.message.reply_text("❌ **Usage:** `/removeowner <user_id>`")
             return
         
         try:
-            remove_owner_id = int(context.args[0])
-            if remove_owner_id in config.OWNERS:  # Original owner ko remove nahi kar sakte
-                await update.message.reply_text("❌ Cannot remove original owner!")
+            remove_admin_id = int(context.args[0])
+            if remove_admin_id in config.OWNERS:  # Original owner ko remove nahi kar sakte
+                await update.message.reply_text("❌ **Cannot remove original admin!**")
                 return
             
-            if remove_owner_id in self.owners:
-                self.owners.remove(remove_owner_id)
+            if remove_admin_id in self.owners:
+                self.owners.remove(remove_admin_id)
                 self.save_data()
-                await update.message.reply_text(f"✅ Owner removed: `{remove_owner_id}`", parse_mode='Markdown')
+                await update.message.reply_text(f"✅ **Admin removed:** `{remove_admin_id}`\n👥 **Total admins:** {len(self.owners)}", parse_mode='Markdown')
             else:
-                await update.message.reply_text("❌ User is not an owner!")
+                await update.message.reply_text("❌ **User is not an admin!**")
         except ValueError:
             await update.message.reply_text("❌ Please enter a valid user ID!")
     
@@ -425,25 +751,53 @@ Created by Sandman 🌙
         
         status = "🟢 Running" if self.is_running else "🔴 Stopped"
         
+        # Format time display
+        hours = self.time_gap // 3600
+        minutes = (self.time_gap % 3600) // 60
+        seconds = self.time_gap % 60
+        
+        time_parts = []
+        if hours > 0:
+            time_parts.append(f"{hours}h")
+        if minutes > 0:
+            time_parts.append(f"{minutes}m")
+        if seconds > 0:
+            time_parts.append(f"{seconds}s")
+        
+        time_text = " ".join(time_parts)
+        
+        # Connection status
+        connection_status = "✅ Connected" if self.channel_id else "❌ Not connected"
+        
         status_text = f"""
-🌙 **SANDMAN BOT STATUS**
+📊 **BOT STATUS REPORT**
 
-**Status:** {status}
-**Connected Channel:** `{self.channel_id or 'Not connected'}`
-**Messages in Queue:** {len(self.messages_queue)}
-**Time Gap:** {self.time_gap} seconds
-**Total Owners:** {len(self.owners)}
-**Current Message ID:** {self.current_message_id or 'None'}
+**🤖 Bot Status:** {status}
+**🔗 Connection:** {connection_status}
+**📋 Target:** `{self.channel_id or 'None'}`
+**💬 Messages in Queue:** {len(self.messages_queue)}
+**⏱️ Time Gap:** {time_text}
+**👥 Total Admins:** {len(self.owners)}
+**📨 Current Message ID:** {self.current_message_id or 'None'}
 
-**Owners:** {', '.join(map(str, self.owners))}
+**👑 Admins:**
+{chr(10).join([f"• `{admin_id}`" for admin_id in sorted(self.owners)])}
 
-🕐 Last updated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}
+**🕐 Last Updated:** {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}
+
+**💾 Data File:** `{self.data_file}`
+**📁 Data Persistence:** {'✅ Active' if os.path.exists(self.data_file) else '❌ Missing'}
+
+**💻 Run Command:** `sandy python main.py`
         """
         
         await update.message.reply_text(status_text, parse_mode='Markdown')
 
 def main():
-    """Main function"""
+    """
+    Created by: Sandman
+    Auto Channel Poster Bot with Complete Features
+    """
     sandman = SandmanBot()
     
     # Application build karna
@@ -452,6 +806,7 @@ def main():
     # Handlers add karna
     application.add_handler(CommandHandler("start", sandman.start_command))
     application.add_handler(CommandHandler("connect", sandman.connect_channel))
+    application.add_handler(CommandHandler("test", sandman.test_connection))
     application.add_handler(CommandHandler("setgap", sandman.set_time_gap))
     application.add_handler(CommandHandler("addmessage", sandman.add_message))
     application.add_handler(CommandHandler("addmessage_with_button", sandman.add_message_with_button))
@@ -459,14 +814,29 @@ def main():
     application.add_handler(CommandHandler("clearqueue", sandman.clear_queue))
     application.add_handler(CommandHandler("run", sandman.run_bot))
     application.add_handler(CommandHandler("stop", sandman.stop_bot))
-    application.add_handler(CommandHandler("addowner", sandman.add_owner))
+    application.add_handler(CommandHandler("addadmins", sandman.add_admins))  # Changed from addowner
     application.add_handler(CommandHandler("removeowner", sandman.remove_owner))
     application.add_handler(CommandHandler("status", sandman.status_command))
     application.add_handler(CallbackQueryHandler(sandman.button_callback))
     
-    print("🌙 Sandman's Bot is starting...")
-    print(f"Bot Token: {config.BOT_TOKEN[:10]}...")
-    print(f"Owners: {config.OWNERS}")
+    # Text message handler for button input
+    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, sandman.handle_button_input))
+    
+    # Sandman's custom startup message
+    print("🌙" + "="*48 + "🌙")
+    print("     SANDMAN'S AUTO CHANNEL POSTER BOT")
+    print("🌙" + "="*48 + "🌙")
+    print("")
+    print("🚀 Bot is starting...")
+    print(f"🔑 Bot Token: {config.BOT_TOKEN[:10]}***")
+    print(f"👑 Authorized Admins: {config.OWNERS}")
+    print("")
+    print("💻 Run Command: sandy python main.py")
+    print("🛠️  Created & Developed by: SANDMAN")
+    print("📅 Version: 2024 Edition")
+    print("")
+    print("✨ Bot Status: ONLINE & READY TO SERVE!")
+    print("🌙" + "="*48 + "🌙")
     
     # Bot run karna
     application.run_polling()
