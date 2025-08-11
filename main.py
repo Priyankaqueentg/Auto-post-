@@ -64,8 +64,26 @@ class SandmanBot:
         """Check if user is owner"""
         return user_id in self.owners
     
+    async def error_handler(self, update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Global error handler for bot"""
+        logger.error(f"Exception while handling an update: {context.error}")
+        
+        if "message is not modified" in str(context.error).lower():
+            logger.info("Message content is already the same - ignoring error")
+            return
+        
+        if "bad request" in str(context.error).lower():
+            logger.warning(f"Bad request error: {context.error}")
+            return
+        
+        if update and hasattr(update, 'callback_query') and update.callback_query:
+            try:
+                await update.callback_query.answer("Something went wrong, please try again.")
+            except Exception:
+                pass
+    
     async def start_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Start command with inline buttons and shorter message"""
+        """Single start message with photo, intro, and inline buttons"""
         user_id = update.effective_user.id
         chat_type = update.effective_chat.type
         
@@ -73,47 +91,54 @@ class SandmanBot:
             await update.message.reply_text("❌ Access denied! Only authorized users can use this bot.")
             return
         
-        start_text = """
-🤖 **SANDMAN'S AUTO CHANNEL POSTER**
-*MongoDB Database Powered*
+        # Combined intro + menu text for photo caption
+        caption_text = """
+🤍 **Your** **ultimate** **solution**
+🍁 **Auto** **channel** **management**
+🪐 **MongoDb-powered**
+🌟 **intelligent** **posting**
 
-🚀 **Quick Setup:**
-1. `/connect @channel` - Connect channel/group
-2. `/addmessage Hello!` - Add messages  
-3. `/run` - Start auto posting
-
-⚙️ **Key Commands:**
-• `/setgap 300` - Set time gap (5 min)
-• `/viewqueue` - View messages
-• `/status` - Bot status
-• `/dbstats` - Database info
-
-✨ **Features:** Auto post, delete previous, inline buttons, MongoDB storage, admin management
-
-💻 **Run:** `sandy python main.py`
-        """
+💻 **Made** **By** : **Sm** ⏳
+            """
         
         # Inline keyboard with 2 buttons
         keyboard = [
             [
-                InlineKeyboardButton("📋 View Commands", callback_data="show_commands"),
-                InlineKeyboardButton("📊 Bot Status", callback_data="show_status")
+                InlineKeyboardButton("📋 Commands", callback_data="show_commands"),
+                InlineKeyboardButton("📊 Status", callback_data="show_status")
             ]
         ]
         reply_markup = InlineKeyboardMarkup(keyboard)
         
-        message = await update.message.reply_text(
-            start_text, 
-            reply_markup=reply_markup,
-            parse_mode='Markdown'
-        )
-        
-        # Group me auto delete (1 minute)
-        if chat_type in [ChatType.GROUP, ChatType.SUPERGROUP]:
-            asyncio.create_task(self.auto_delete_message(context.bot, update.effective_chat.id, message.message_id, 60))
+        # Send single photo message with everything
+        try:
+            message = await context.bot.send_photo(
+                chat_id=update.effective_chat.id,
+                photo="https://i.pinimg.com/736x/64/6e/88/646e88bcd9b6e0fdee20e25234227086.jpg",
+                caption=caption_text,
+                reply_markup=reply_markup,
+                parse_mode='Markdown'
+            )
+            
+            # Group me auto delete (1 minute)
+            if chat_type in [ChatType.GROUP, ChatType.SUPERGROUP]:
+                asyncio.create_task(self.auto_delete_message(context.bot, update.effective_chat.id, message.message_id, 60))
+                
+        except Exception as e:
+            logger.error(f"Error sending photo: {e}")
+            # Fallback: send text message with buttons if photo fails
+            message = await update.message.reply_text(
+                caption_text,
+                reply_markup=reply_markup,
+                parse_mode='Markdown'
+            )
+            
+            # Group me auto delete (1 minute)
+            if chat_type in [ChatType.GROUP, ChatType.SUPERGROUP]:
+                asyncio.create_task(self.auto_delete_message(context.bot, update.effective_chat.id, message.message_id, 60))
     
     async def start_button_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Handle start message inline buttons with back navigation"""
+        """Handle start message inline buttons - EDIT CAPTION ONLY"""
         query = update.callback_query
         user_id = query.from_user.id
         
@@ -122,10 +147,12 @@ class SandmanBot:
             return
         
         data = query.data
-        await query.answer()
         
-        if data == "show_commands":
-            commands_text = """
+        try:
+            await query.answer()
+            
+            if data == "show_commands":
+                commands_text = """
 📋 **ALL COMMANDS**
 
 **Setup Commands:**
@@ -134,8 +161,7 @@ class SandmanBot:
 • `/setgap <sec>` - Time gap between posts
 
 **Message Commands:**  
-• `/addmessage <text>` - Add simple message
-• `/addmessage_with_button <text>` - Message with button
+• `/addmessage <text>` - Add message (auto button prompt)
 • `/viewqueue` - View all messages
 • `/clearqueue` - Clear all messages
 
@@ -147,36 +173,35 @@ class SandmanBot:
 
 **Admin Commands:**
 • `/addadmins <user_id>` - Add admin
-• `/removeowner <user_id>` - Remove admin
+• `/removeadmin <user_id>` - Remove admin
 
 🌙 **Created by Sandman**
-            """
-            
-            # Enhanced keyboard with multiple options
-            back_keyboard = [
-                [
-                    InlineKeyboardButton("📊 Quick Status", callback_data="show_status"),
-                    InlineKeyboardButton("💾 DB Stats", callback_data="show_db_stats")
-                ],
-                [
-                    InlineKeyboardButton("🔙 Back to Menu", callback_data="back_to_menu")
+                """
+                
+                back_keyboard = [
+                    [
+                        InlineKeyboardButton("📊 Status", callback_data="show_status"),
+                        InlineKeyboardButton("💾 Stats", callback_data="show_db_stats")
+                    ],
+                    [
+                        InlineKeyboardButton("🔙 Back", callback_data="back_to_menu")
+                    ]
                 ]
-            ]
-            back_reply_markup = InlineKeyboardMarkup(back_keyboard)
+                back_reply_markup = InlineKeyboardMarkup(back_keyboard)
+                
+                # EDIT CAPTION INSTEAD OF MESSAGE TEXT
+                await query.edit_message_caption(
+                    caption=commands_text,
+                    reply_markup=back_reply_markup,
+                    parse_mode='Markdown'
+                )
             
-            await query.edit_message_text(
-                commands_text, 
-                reply_markup=back_reply_markup,
-                parse_mode='Markdown'
-            )
-        
-        elif data == "show_status":
-            # Get current status
-            status = "🟢 Running" if self.is_running else "🔴 Stopped"
-            connection_status = "✅ Connected" if self.channel_id else "❌ Not connected"
-            db_status = "✅ MongoDB" if self.db.connected else "⚠️ JSON Fallback"
-            
-            status_text = f"""
+            elif data == "show_status":
+                status = "🟢 Running" if self.is_running else "🔴 Stopped"
+                connection_status = "✅ Connected" if self.channel_id else "❌ Not connected"
+                db_status = "✅ MongoDB" if self.db.connected else "⚠️ JSON Fallback"
+                
+                status_text = f"""
 📊 **QUICK STATUS**
 
 **🤖 Bot:** {status}
@@ -189,32 +214,31 @@ class SandmanBot:
 **⏱️ Gap:** {self.time_gap}s
 
 🌙 **Sandman Bot Ready!**
-            """
-            
-            # Enhanced navigation
-            back_keyboard = [
-                [
-                    InlineKeyboardButton("📋 View Commands", callback_data="show_commands"),
-                    InlineKeyboardButton("💾 DB Stats", callback_data="show_db_stats")
-                ],
-                [
-                    InlineKeyboardButton("🔙 Back to Menu", callback_data="back_to_menu")
+                """
+                
+                back_keyboard = [
+                    [
+                        InlineKeyboardButton("📋 Commands", callback_data="show_commands"),
+                        InlineKeyboardButton("💾 Stats", callback_data="show_db_stats")
+                    ],
+                    [
+                        InlineKeyboardButton("🔙 Back", callback_data="back_to_menu")
+                    ]
                 ]
-            ]
-            back_reply_markup = InlineKeyboardMarkup(back_keyboard)
+                back_reply_markup = InlineKeyboardMarkup(back_keyboard)
+                
+                # EDIT CAPTION INSTEAD OF MESSAGE TEXT
+                await query.edit_message_caption(
+                    caption=status_text,
+                    reply_markup=back_reply_markup,
+                    parse_mode='Markdown'
+                )
             
-            await query.edit_message_text(
-                status_text, 
-                reply_markup=back_reply_markup,
-                parse_mode='Markdown'
-            )
-        
-        elif data == "show_db_stats":
-            # Get database stats
-            stats = self.db.get_stats()
-            
-            if stats.get('connected'):
-                stats_text = f"""
+            elif data == "show_db_stats":
+                stats = self.db.get_stats()
+                
+                if stats.get('connected'):
+                    stats_text = f"""
 💾 **DATABASE STATISTICS**
 
 **🔗 Status:** ✅ MongoDB Connected
@@ -229,9 +253,9 @@ class SandmanBot:
 • Professional storage
 
 🕐 **Updated:** {datetime.now(timezone.utc).strftime('%H:%M:%S UTC')}
-                """
-            else:
-                stats_text = f"""
+                    """
+                else:
+                    stats_text = f"""
 💾 **DATABASE STATISTICS**
 
 **🔗 Status:** ❌ MongoDB Offline
@@ -244,62 +268,57 @@ class SandmanBot:
 3. Restart bot
 
 🕐 **Checked:** {datetime.now(timezone.utc).strftime('%H:%M:%S UTC')}
+                    """
+                
+                back_keyboard = [
+                    [
+                        InlineKeyboardButton("📋 Commands", callback_data="show_commands"),
+                        InlineKeyboardButton("📊 Status", callback_data="show_status")
+                    ],
+                    [
+                        InlineKeyboardButton("🔙 Back", callback_data="back_to_menu")
+                    ]
+                ]
+                back_reply_markup = InlineKeyboardMarkup(back_keyboard)
+                
+                # EDIT CAPTION INSTEAD OF MESSAGE TEXT
+                await query.edit_message_caption(
+                    caption=stats_text,
+                    reply_markup=back_reply_markup,
+                    parse_mode='Markdown'
+                )
+            
+            elif data == "back_to_menu":
+                caption_text = """
+🤍 **Your** **ultimate** **solution**
+🍁 **Auto** **channel** **management**
+🪐 **MongoDb-powered**
+🌟 **intelligent** **posting**
+
+💻 **Made** **By** : **Sm** ⏳
                 """
-            
-            # Navigation buttons
-            back_keyboard = [
-                [
-                    InlineKeyboardButton("📋 Commands", callback_data="show_commands"),
-                    InlineKeyboardButton("📊 Status", callback_data="show_status")
-                ],
-                [
-                    InlineKeyboardButton("🔙 Back to Menu", callback_data="back_to_menu")
+                
+                keyboard = [
+                    [
+                        InlineKeyboardButton("📋 Commands", callback_data="show_commands"),
+                        InlineKeyboardButton("📊  Status", callback_data="show_status")
+                    ]
                 ]
-            ]
-            back_reply_markup = InlineKeyboardMarkup(back_keyboard)
-            
-            await query.edit_message_text(
-                stats_text, 
-                reply_markup=back_reply_markup,
-                parse_mode='Markdown'
-            )
-        
-        elif data == "back_to_menu":
-            # Original start message
-            start_text = """
-🤖 **SANDMAN'S AUTO CHANNEL POSTER**
-*MongoDB Database Powered*
-
-🚀 **Quick Setup:**
-1. `/connect @channel` - Connect channel/group
-2. `/addmessage Hello!` - Add messages  
-3. `/run` - Start auto posting
-
-⚙️ **Key Commands:**
-• `/setgap 300` - Set time gap (5 min)
-• `/viewqueue` - View messages
-• `/status` - Bot status
-• `/dbstats` - Database info
-
-✨ **Features:** Auto post, delete previous, inline buttons, MongoDB storage, admin management
-
-💻 **Run:** `sandy python main.py`
-            """
-            
-            # Original inline keyboard with 2 buttons
-            keyboard = [
-                [
-                    InlineKeyboardButton("📋 View Commands", callback_data="show_commands"),
-                    InlineKeyboardButton("📊 Bot Status", callback_data="show_status")
-                ]
-            ]
-            reply_markup = InlineKeyboardMarkup(keyboard)
-            
-            await query.edit_message_text(
-                start_text, 
-                reply_markup=reply_markup,
-                parse_mode='Markdown'
-            )
+                reply_markup = InlineKeyboardMarkup(keyboard)
+                
+                # EDIT CAPTION INSTEAD OF MESSAGE TEXT
+                await query.edit_message_caption(
+                    caption=caption_text,
+                    reply_markup=reply_markup,
+                    parse_mode='Markdown'
+                )
+                
+        except Exception as e:
+            logger.error(f"Error in start button callback: {e}")
+            try:
+                await query.answer("Something went wrong, please try again.")
+            except:
+                pass
     
     async def auto_delete_message(self, bot, chat_id, message_id, delay_seconds):
         """Auto delete message after delay"""
@@ -330,8 +349,6 @@ class SandmanBot:
 • Add bot to private group
 • Send any message in group
 • Use format: -100XXXXXXXXX
-
-💻 **Run Command:** `sandy python main.py`
             """, parse_mode='Markdown')
             return
         
@@ -475,7 +492,7 @@ class SandmanBot:
             await update.message.reply_text("❌ Please enter a valid number!")
     
     async def add_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Simple message add karna"""
+        """Enhanced message add karna with inline button prompt"""
         user_id = update.effective_user.id
         if not self.is_owner(user_id):
             return
@@ -487,7 +504,7 @@ class SandmanBot:
 **Example:**
 `/addmessage Hello World! This is my message.`
 
-**Note:** Message can contain emojis and formatting.
+**Note:** After adding message, bot will ask if you want to add inline button.
             """, parse_mode='Markdown')
             return
         
@@ -497,76 +514,46 @@ class SandmanBot:
             await update.message.reply_text("❌ Message too long! Maximum 4000 characters allowed.")
             return
         
-        message_data = {
+        # Store message temporarily for button prompt
+        temp_message_id = f"temp_msg_{user_id}_{len(self.messages_queue)}"
+        context.user_data[temp_message_id] = {
             'text': message_text,
-            'type': 'simple',
             'added_by': update.effective_user.first_name,
             'timestamp': datetime.now(timezone.utc).isoformat()
         }
         
-        self.messages_queue.append(message_data)
-        self.save_data()  # MongoDB me save
-        
-        await update.message.reply_text(
-            f"✅ **Message added to queue!**\n"
-            f"📊 **Total messages:** {len(self.messages_queue)}\n"
-            f"📝 **Preview:** `{message_text[:100]}{'...' if len(message_text) > 100 else ''}`\n"
-            f"💾 **Saved to:** MongoDB Database",
-            parse_mode='Markdown'
-        )
-    
-    async def add_message_with_button(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Message with inline button add karna"""
-        user_id = update.effective_user.id
-        if not self.is_owner(user_id):
-            return
-        
-        if not context.args:
-            await update.message.reply_text("""
-❌ **Usage:** `/addmessage_with_button <your message>`
+        # Ask for inline button
+        button_prompt = f"""
+📝 **Message Added:** `{message_text[:100]}{'...' if len(message_text) > 100 else ''}`
 
-**Example:**
-`/addmessage_with_button Check out our new product!`
-
-Then choose button type and customize text & URL.
-            """, parse_mode='Markdown')
-            return
+🔘 **Do you want to add an inline button to this message?**
+        """
         
-        message_text = " ".join(context.args)
-        
-        if len(message_text) > 4000:
-            await update.message.reply_text("❌ Message too long! Maximum 4000 characters allowed.")
-            return
-        
-        # Button options with edit capabilities
         keyboard = [
-            [InlineKeyboardButton("📝 Custom Button", callback_data=f"add_custom_btn_{len(self.messages_queue)}")],
-            [InlineKeyboardButton("👍 Like Button", callback_data=f"add_like_btn_{len(self.messages_queue)}")],
-            [InlineKeyboardButton("💬 Contact Button", callback_data=f"add_contact_btn_{len(self.messages_queue)}")],
-            [InlineKeyboardButton("🔗 URL Button (Editable)", callback_data=f"add_url_btn_{len(self.messages_queue)}")],
-            [InlineKeyboardButton("❌ Skip Button", callback_data=f"skip_btn_{len(self.messages_queue)}")]
+            [
+                InlineKeyboardButton("✅ Yes, Add Button", callback_data=f"add_inline_btn_{temp_message_id}"),
+                InlineKeyboardButton("❌ No, Skip Button", callback_data=f"skip_inline_btn_{temp_message_id}")
+            ]
         ]
         reply_markup = InlineKeyboardMarkup(keyboard)
         
-        # Temporarily store message
-        message_data = {
-            'text': message_text,
-            'type': 'with_button',
-            'button': None,
-            'added_by': update.effective_user.first_name,
-            'timestamp': datetime.now(timezone.utc).isoformat()
-        }
-        
-        context.user_data[f'temp_message_{len(self.messages_queue)}'] = message_data
-        
         await update.message.reply_text(
-            f"📝 **Message:** `{message_text}`\n\n🔘 **Choose button type:**\n💡 *URL button allows custom text & URL editing*", 
+            button_prompt,
             reply_markup=reply_markup,
             parse_mode='Markdown'
         )
     
+    async def add_message_with_button(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Legacy function - redirect to main addmessage"""
+        await update.message.reply_text(
+            "💡 **Use `/addmessage` instead!**\n\n"
+            "The `/addmessage` command now automatically asks if you want to add inline buttons.\n\n"
+            "**Example:** `/addmessage Hello World!`",
+            parse_mode='Markdown'
+        )
+    
     async def button_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Inline button callbacks handle karna"""
+        """Enhanced inline button callbacks handle karna"""
         query = update.callback_query
         user_id = query.from_user.id
         
@@ -575,121 +562,143 @@ Then choose button type and customize text & URL.
             return
         
         data = query.data
-        await query.answer()
         
-        if data.startswith("add_like_btn_"):
-            msg_index = int(data.split("_")[-1])
-            temp_msg = context.user_data.get(f'temp_message_{msg_index}')
-            if temp_msg:
-                temp_msg['button'] = {'text': '👍 Like', 'callback_data': 'liked'}
-                self.messages_queue.append(temp_msg)
-                self.save_data()  # MongoDB me save
-                await query.edit_message_text(f"✅ Message with **Like button** added!\n📊 **Total messages:** {len(self.messages_queue)}\n💾 **Saved to:** MongoDB", parse_mode='Markdown')
-        
-        elif data.startswith("add_contact_btn_"):
-            msg_index = int(data.split("_")[-1])
-            temp_msg = context.user_data.get(f'temp_message_{msg_index}')
-            if temp_msg:
-                temp_msg['button'] = {'text': '💬 Contact', 'callback_data': 'contact_us'}
-                self.messages_queue.append(temp_msg)
-                self.save_data()  # MongoDB me save
-                await query.edit_message_text(f"✅ Message with **Contact button** added!\n📊 **Total messages:** {len(self.messages_queue)}\n💾 **Saved to:** MongoDB", parse_mode='Markdown')
-        
-        elif data.startswith("add_url_btn_"):
-            msg_index = int(data.split("_")[-1])
-            context.user_data[f'editing_url_btn_{msg_index}'] = True
-            await query.edit_message_text(
-                f"🔗 **URL Button Setup**\n\n"
-                f"Please send button text and URL in this format:\n"
-                f"`Button Text | https://example.com`\n\n"
-                f"**Example:**\n"
-                f"`Visit Website | https://google.com`\n"
-                f"`Join Channel | https://t.me/yourchannel`\n\n"
-                f"💡 *Send your button text and URL now:*",
-                parse_mode='Markdown'
-            )
-        
-        elif data.startswith("add_custom_btn_"):
-            msg_index = int(data.split("_")[-1])
-            context.user_data[f'editing_custom_btn_{msg_index}'] = True
-            await query.edit_message_text(
-                f"📝 **Custom Button Setup**\n\n"
-                f"Please send your custom button text:\n\n"
-                f"**Example:**\n"
-                f"`Subscribe Now`\n"
-                f"`Get More Info`\n\n"
-                f"💡 *Send your button text now:*",
-                parse_mode='Markdown'
-            )
-        
-        elif data.startswith("skip_btn_"):
-            msg_index = int(data.split("_")[-1])
-            temp_msg = context.user_data.get(f'temp_message_{msg_index}')
-            if temp_msg:
-                temp_msg['type'] = 'simple'
-                self.messages_queue.append(temp_msg)
-                self.save_data()  # MongoDB me save
-                await query.edit_message_text(f"✅ **Simple message** added!\n📊 **Total messages:** {len(self.messages_queue)}\n💾 **Saved to:** MongoDB", parse_mode='Markdown')
-    
-    async def handle_button_input(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Handle button text/URL input"""
-        user_id = update.effective_user.id
-        if not self.is_owner(user_id):
-            return
-        
-        message_text = update.message.text
-        
-        # Check for URL button editing
-        for key in context.user_data:
-            if key.startswith('editing_url_btn_'):
-                msg_index = int(key.split('_')[-1])
-                if '|' in message_text:
-                    button_text, url = message_text.split('|', 1)
-                    button_text = button_text.strip()
-                    url = url.strip()
-                    
-                    if url.startswith(('http://', 'https://', 't.me/')):
-                        temp_msg = context.user_data.get(f'temp_message_{msg_index}')
-                        if temp_msg:
-                            temp_msg['button'] = {'text': button_text, 'url': url}
-                            self.messages_queue.append(temp_msg)
-                            self.save_data()  # MongoDB me save
-                            await update.message.reply_text(
-                                f"✅ **URL button added successfully!**\n\n"
-                                f"🔘 **Button Text:** `{button_text}`\n"
-                                f"🔗 **URL:** `{url}`\n"
-                                f"📊 **Total messages:** {len(self.messages_queue)}\n"
-                                f"💾 **Saved to:** MongoDB Database",
-                                parse_mode='Markdown'
-                            )
-                            del context.user_data[key]
-                            return
-                    else:
-                        await update.message.reply_text("❌ Invalid URL! Please use format: `Button Text | https://example.com`")
-                        return
-                else:
-                    await update.message.reply_text("❌ Invalid format! Please use: `Button Text | https://example.com`")
-                    return
+        try:
+            await query.answer()
             
-            # Check for custom button editing
-            elif key.startswith('editing_custom_btn_'):
-                msg_index = int(key.split('_')[-1])
-                button_text = message_text.strip()
+            # Handle inline button prompts from addmessage
+            if data.startswith("add_inline_btn_"):
+                temp_msg_id = data.replace("add_inline_btn_", "")
+                context.user_data[f'adding_button_to_{temp_msg_id}'] = True
                 
-                temp_msg = context.user_data.get(f'temp_message_{msg_index}')
+                await query.edit_message_text(
+                    "📝 **Step 1: Button Text**\n\n"
+                    "Please send the text you want to show on the button:\n\n"
+                    "**Examples:**\n"
+                    "• `Visit Website`\n"
+                    "• `Join Channel`\n"
+                    "• `Get More Info`\n"
+                    "• `Subscribe Now`\n\n"
+                    "💡 *Send your button text now:*",
+                    parse_mode='Markdown'
+                )
+            
+            elif data.startswith("skip_inline_btn_"):
+                temp_msg_id = data.replace("skip_inline_btn_", "")
+                temp_msg = context.user_data.get(temp_msg_id)
+                
                 if temp_msg:
-                    temp_msg['button'] = {'text': button_text, 'callback_data': 'custom_action'}
-                    self.messages_queue.append(temp_msg)
-                    self.save_data()  # MongoDB me save
-                    await update.message.reply_text(
-                        f"✅ **Custom button added successfully!**\n\n"
-                        f"🔘 **Button Text:** `{button_text}`\n"
+                    # Add as simple message without button
+                    message_data = {
+                        'text': temp_msg['text'],
+                        'type': 'simple',
+                        'added_by': temp_msg['added_by'],
+                        'timestamp': temp_msg['timestamp']
+                    }
+                    
+                    self.messages_queue.append(message_data)
+                    self.save_data()
+                    
+                    await query.edit_message_text(
+                        f"✅ **Message added successfully!**\n\n"
+                        f"📝 **Message:** `{temp_msg['text'][:100]}{'...' if len(temp_msg['text']) > 100 else ''}`\n"
                         f"📊 **Total messages:** {len(self.messages_queue)}\n"
                         f"💾 **Saved to:** MongoDB Database",
                         parse_mode='Markdown'
                     )
-                    del context.user_data[key]
+                    
+                    # Clean up temp data
+                    del context.user_data[temp_msg_id]
+                    
+        except Exception as e:
+            logger.error(f"Error in button callback: {e}")
+            try:
+                await query.answer("Something went wrong, please try again.")
+            except:
+                pass
+    
+    async def handle_button_input(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Handle button text/URL input - Enhanced version"""
+        user_id = update.effective_user.id
+        if not self.is_owner(user_id):
+            return
+        
+        message_text = update.message.text.strip()
+        
+        # Check for new inline button flow
+        for key in list(context.user_data.keys()):
+            if key.startswith('adding_button_to_'):
+                temp_msg_id = key.replace('adding_button_to_', '')
+                temp_msg = context.user_data.get(temp_msg_id)
+                
+                if temp_msg:
+                    # Step 1: Got button text, now ask for URL
+                    context.user_data[f'button_text_for_{temp_msg_id}'] = message_text
+                    context.user_data[f'waiting_url_for_{temp_msg_id}'] = True
+                    
+                    await update.message.reply_text(
+                        f"✅ **Button Text Set:** `{message_text}`\n\n"
+                        f"🔗 **Step 2: Button URL**\n\n"
+                        f"Please send the URL for the button:\n\n"
+                        f"**Examples:**\n"
+                        f"• `https://google.com`\n"
+                        f"• `https://t.me/yourchannel`\n"
+                        f"• `https://youtube.com/@channel`\n\n"
+                        f"💡 *Send the URL now:*",
+                        parse_mode='Markdown'
+                    )
+                    
+                    del context.user_data[key]  # Remove the adding_button_to key
                     return
+            
+            elif key.startswith('waiting_url_for_'):
+                temp_msg_id = key.replace('waiting_url_for_', '')
+                button_text = context.user_data.get(f'button_text_for_{temp_msg_id}')
+                temp_msg = context.user_data.get(temp_msg_id)
+                
+                if temp_msg and button_text:
+                    # Validate URL
+                    if message_text.startswith(('http://', 'https://', 't.me/')):
+                        # Create message with button
+                        message_data = {
+                            'text': temp_msg['text'],
+                            'type': 'with_button',
+                            'button': {
+                                'text': button_text,
+                                'url': message_text
+                            },
+                            'added_by': temp_msg['added_by'],
+                            'timestamp': temp_msg['timestamp']
+                        }
+                        
+                        self.messages_queue.append(message_data)
+                        self.save_data()
+                        
+                        await update.message.reply_text(
+                            f"✅ **Message with button added successfully!**\n\n"
+                            f"📝 **Message:** `{temp_msg['text'][:100]}{'...' if len(temp_msg['text']) > 100 else ''}`\n"
+                            f"🔘 **Button Text:** `{button_text}`\n"
+                            f"🔗 **Button URL:** `{message_text}`\n"
+                            f"📊 **Total messages:** {len(self.messages_queue)}\n"
+                            f"💾 **Saved to:** MongoDB Database",
+                            parse_mode='Markdown'
+                        )
+                        
+                        # Clean up temp data
+                        del context.user_data[temp_msg_id]
+                        del context.user_data[f'button_text_for_{temp_msg_id}']
+                        del context.user_data[key]
+                        return
+                    else:
+                        await update.message.reply_text(
+                            "❌ **Invalid URL format!**\n\n"
+                            "Please use a valid URL starting with:\n"
+                            "• `https://`\n"
+                            "• `http://`\n"
+                            "• `t.me/`\n\n"
+                            "**Example:** `https://google.com`"
+                        )
+                        return
     
     async def view_queue(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Message queue dekhna"""
@@ -859,14 +868,14 @@ Then choose button type and customize text & URL.
                     
                     sent_message = await bot.send_message(
                         chat_id=self.channel_id,
-                        text=f"{current_msg['text']}\n\n🌙 *Posted by Sandman*",
+                        text=f"{current_msg['text']}",
                         reply_markup=reply_markup,
                         parse_mode='Markdown'
                     )
                 else:
                     sent_message = await bot.send_message(
                         chat_id=self.channel_id,
-                        text=f"{current_msg['text']}\n\n🌙 *Posted by Sandman*",
+                        text=f"{current_msg['text']}",
                         parse_mode='Markdown'
                     )
                 
@@ -898,7 +907,7 @@ Then choose button type and customize text & URL.
 • Forward any message from user to @userinfobot
 • User ID will be shown
 
-💻 **Run Command:** `sandy python main.py`
+💻 **Run Command:** `python main.py`
             """, parse_mode='Markdown')
             return
         
@@ -921,7 +930,7 @@ Then choose button type and customize text & URL.
             return
         
         if not context.args:
-            await update.message.reply_text("❌ **Usage:** `/removeowner <user_id>`")
+            await update.message.reply_text("❌ **Usage:** `/removeadmin <user_id>`")
             return
         
         try:
@@ -982,8 +991,6 @@ Then choose button type and customize text & URL.
 {chr(10).join([f"• `{admin_id}`" for admin_id in sorted(self.owners)])}
 
 **🕐 Last Updated:** {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}
-
-**💻 Run Command:** `sandy python main.py`
         """
         
         await update.message.reply_text(status_text, parse_mode='Markdown')
@@ -1028,7 +1035,7 @@ Then choose button type and customize text & URL.
 1. Install MongoDB: `pip install pymongo`  
 2. Start MongoDB service
 3. Update MONGODB_URI in .env file
-4. Restart bot with `sandy python main.py`
+4. Restart bot with `python main.py`
 
 **🕐 Checked:** {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}
             """
@@ -1057,16 +1064,19 @@ def main():
     application.add_handler(CommandHandler("run", sandman.run_bot))
     application.add_handler(CommandHandler("stop", sandman.stop_bot))
     application.add_handler(CommandHandler("addadmins", sandman.add_admins))
-    application.add_handler(CommandHandler("removeowner", sandman.remove_owner))
+    application.add_handler(CommandHandler("removeadmin", sandman.remove_owner))
     application.add_handler(CommandHandler("status", sandman.status_command))
     application.add_handler(CommandHandler("dbstats", sandman.db_stats_command))
     
     # Callback handlers
-    application.add_handler(CallbackQueryHandler(sandman.button_callback, pattern=r"^(add_|skip_)"))
+    application.add_handler(CallbackQueryHandler(sandman.button_callback, pattern=r"^(add_inline_btn_|skip_inline_btn_)"))
     application.add_handler(CallbackQueryHandler(sandman.start_button_callback, pattern=r"^(show_|back_to_menu)"))
     
     # Text message handler
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, sandman.handle_button_input))
+    
+    # ERROR HANDLER
+    application.add_error_handler(sandman.error_handler)
     
     # Sandman's custom startup message with MongoDB
     print("🌙" + "="*48 + "🌙")
@@ -1082,11 +1092,11 @@ def main():
         print(f"🗄️ DB Name: {config.DATABASE_NAME}")
         print(f"📋 Collection: {config.COLLECTION_NAME}")
     print("")
-    print("💻 Run Command: sandy python main.py")
+    print("💻 Run Command: python main.py")
     print("🛠️  Created & Developed by: SANDMAN")
     print("📅 Version: 2024 MongoDB Edition")
     print("")
-    print("✨ Bot Status: ONLINE & READY TO SERVE!")
+    print("✅ Bot Status: ONLINE & READY TO SERVE!")
     print("🌙" + "="*48 + "🌙")
     
     # Bot run karna
